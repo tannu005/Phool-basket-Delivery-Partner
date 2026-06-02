@@ -5,27 +5,34 @@ import { Ionicons } from '@expo/vector-icons';
 import { AuthContext } from '../context/AuthContext';
 import { colors, spacing, radius, shadows } from '../theme';
 
+import api from '../utils/api';
+
 export default function CODSettlementsScreen({ navigation }) {
   const { user, updateUser } = useContext(AuthContext);
+  const codCollected = user?.earnings?.codCollected || 0;
 
-  const handleDeposit = (method) => {
-    if (user.earnings.codCollected <= 0) {
+  const handleDeposit = async (method) => {
+    if (codCollected <= 0) {
       const msg = 'No pending COD cash to deposit at this time.';
       Platform.OS === 'web' ? window.alert(msg) : Alert.alert('Notice', msg);
       return;
     }
 
-    // Simulate depositing the COD cash
-    updateUser({
-      earnings: {
-        ...user.earnings,
-        codCollected: 0
+    try {
+      const res = await api.post('/delivery/earnings/settle-cod', { amount: codCollected });
+      if (res.data.success) {
+        updateUser({
+          ...user,
+          earnings: res.data.data.earnings
+        });
+        const msg = `Successfully deposited ₹${codCollected} via ${method}. Your pending balance is cleared!`;
+        Platform.OS === 'web' ? window.alert(msg) : Alert.alert('Success', msg);
+        navigation.goBack();
       }
-    });
-
-    const msg = `Successfully deposited ₹${user.earnings.codCollected} via ${method}. Your pending balance is cleared!`;
-    Platform.OS === 'web' ? window.alert(msg) : Alert.alert('Success', msg);
-    navigation.goBack();
+    } catch (e) {
+      const msg = e.response?.data?.message || 'Failed to settle COD balance';
+      Platform.OS === 'web' ? window.alert(msg) : Alert.alert('Error', msg);
+    }
   };
 
   return (
@@ -41,21 +48,24 @@ export default function CODSettlementsScreen({ navigation }) {
       <ScrollView style={styles.container}>
         <View style={styles.balanceCard}>
           <Ionicons name="cash" size={48} color={colors.warning} style={styles.icon} />
-          <Text style={styles.balanceLabel}>Pending Cash to Deposit</Text>
-          <Text style={styles.balanceAmount}>₹{user.earnings.codCollected}</Text>
-          {user.earnings.codCollected > 0 ? (
-            <Text style={styles.warningText}>Please deposit this cash to continue receiving orders.</Text>
+          <Text style={styles.balanceLabel}>Pending Deposit</Text>
+          <Text style={styles.balanceAmount}>₹{codCollected}</Text>
+          {codCollected > 0 ? (
+            <Text style={styles.statusTextError}>Needs Settlement</Text>
           ) : (
             <Text style={styles.successText}>You are all caught up!</Text>
           )}
+          <Text style={styles.instructionText}>
+            Deposit pending cash (₹{codCollected}) to Phool Basket using your preferred UPI app.
+          </Text>
         </View>
 
         <Text style={styles.sectionTitle}>Select Deposit Method</Text>
 
         <TouchableOpacity 
-          style={[styles.depositMethod, user.earnings.codCollected === 0 && styles.disabledMethod]}
-          onPress={() => handleDeposit('UPI Payment')}
-          disabled={user.earnings.codCollected === 0}
+          style={[styles.depositMethod, codCollected === 0 && styles.disabledMethod]}
+          onPress={() => handleDeposit('UPI')}
+          disabled={codCollected === 0}
         >
           <View style={styles.methodIconWrapper}>
             <Ionicons name="phone-portrait-outline" size={24} color={colors.primary} />
@@ -64,13 +74,13 @@ export default function CODSettlementsScreen({ navigation }) {
             <Text style={styles.methodTitle}>Pay via UPI App</Text>
             <Text style={styles.methodSubtitle}>Instant settlement using GPay, PhonePe, Paytm</Text>
           </View>
-          <Ionicons name="chevron-forward" size={20} color={colors.border} />
+          <Ionicons name="chevron-forward" size={24} color={colors.textSecondary} />
         </TouchableOpacity>
 
         <TouchableOpacity 
-          style={[styles.depositMethod, user.earnings.codCollected === 0 && styles.disabledMethod]}
-          onPress={() => handleDeposit('Hub Drop-off')}
-          disabled={user.earnings.codCollected === 0}
+          style={[styles.depositMethod, codCollected === 0 && styles.disabledMethod]}
+          onPress={() => handleDeposit('Bank Transfer')}
+          disabled={codCollected === 0}
         >
           <View style={styles.methodIconWrapper}>
             <Ionicons name="storefront-outline" size={24} color={colors.secondary} />

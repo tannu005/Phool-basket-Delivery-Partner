@@ -1,20 +1,49 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { AuthContext } from '../context/AuthContext';
 import { colors, spacing, radius } from '../theme';
+import api from '../utils/api';
 
 export default function NotificationsScreen({ navigation }) {
   const { user, updateUser } = React.useContext(AuthContext);
-  const notifications = user.notifications || [];
+  const [notifications, setNotifications] = useState([]);
+  const [loading, setLoading] = useState(true);
 
-  const markAllAsRead = () => {
-    updateUser({ notifications: notifications.map(n => ({ ...n, read: true })) });
+  useEffect(() => {
+    fetchNotifications();
+  }, []);
+
+  const fetchNotifications = async () => {
+    try {
+      const res = await api.get('/notifications');
+      if (res.data.success) {
+        setNotifications(res.data.data.notifications);
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setLoading(false);
+    }
   };
 
-  const deleteNotification = (id) => {
-    updateUser({ notifications: notifications.filter(n => n.id !== id) });
+  const markAllAsRead = async () => {
+    try {
+      await api.patch('/notifications/mark-all-read');
+      setNotifications(prev => prev.map(n => ({ ...n, isRead: true })));
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const deleteNotification = async (id) => {
+    try {
+      await api.delete(`/notifications/${id}`);
+      setNotifications(prev => prev.filter(n => n._id !== id));
+    } catch (e) {
+      console.error(e);
+    }
   };
 
   const getIcon = (type) => {
@@ -39,7 +68,11 @@ export default function NotificationsScreen({ navigation }) {
       </View>
 
       <ScrollView style={styles.container}>
-        {notifications.length === 0 ? (
+        {loading ? (
+          <View style={styles.emptyState}>
+            <Text style={styles.emptyText}>Loading...</Text>
+          </View>
+        ) : notifications.length === 0 ? (
           <View style={styles.emptyState}>
             <Ionicons name="notifications-off-outline" size={48} color={colors.textSecondary} />
             <Text style={styles.emptyText}>You have no new notifications.</Text>
@@ -48,16 +81,16 @@ export default function NotificationsScreen({ navigation }) {
           notifications.map(notif => {
             const iconInfo = getIcon(notif.type);
             return (
-              <View key={notif.id} style={[styles.card, !notif.read && styles.unreadCard]}>
+              <View key={notif._id} style={[styles.card, !notif.isRead && styles.unreadCard]}>
                 <View style={[styles.iconWrapper, { backgroundColor: iconInfo.color + '20' }]}>
                   <Ionicons name={iconInfo.name} size={24} color={iconInfo.color} />
                 </View>
                 <View style={styles.textContainer}>
-                  <Text style={[styles.title, !notif.read && styles.unreadText]}>{notif.title}</Text>
+                  <Text style={[styles.title, !notif.isRead && styles.unreadText]}>{notif.title}</Text>
                   <Text style={styles.message}>{notif.message}</Text>
-                  <Text style={styles.time}>{notif.time}</Text>
+                  <Text style={styles.time}>{new Date(notif.createdAt).toLocaleString()}</Text>
                 </View>
-                <TouchableOpacity onPress={() => deleteNotification(notif.id)} style={styles.deleteBtn}>
+                <TouchableOpacity onPress={() => deleteNotification(notif._id)} style={styles.deleteBtn}>
                   <Ionicons name="close" size={20} color={colors.textSecondary} />
                 </TouchableOpacity>
               </View>

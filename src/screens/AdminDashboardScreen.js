@@ -1,93 +1,101 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Platform, Modal } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Platform, Modal, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { AuthContext } from '../context/AuthContext';
 import { colors, spacing, radius, shadows } from '../theme';
-
-const MOCK_DRIVERS = [
-  { id: 'DRV-101', name: 'Rahul Sharma', status: 'Active', deliveries: 142, cod: 450 },
-  { id: 'DRV-102', name: 'Amit Kumar', status: 'Suspended', deliveries: 34, cod: 2500 },
-  { id: 'DRV-103', name: 'Sneha Patel', status: 'Active', deliveries: 89, cod: 0 },
-];
+import api from '../utils/api';
 
 export default function AdminDashboardScreen({ navigation }) {
-  const { user, updateUser } = React.useContext(AuthContext);
-  const [drivers, setDrivers] = useState(MOCK_DRIVERS);
-  const [activeTab, setActiveTab] = useState('riders'); // riders, reports
+  const { user } = React.useContext(AuthContext);
+  const [drivers, setDrivers] = useState([]);
+  const [activeTab, setActiveTab] = useState('riders');
   const [assignModalVisible, setAssignModalVisible] = useState(false);
   const [bulkModalVisible, setBulkModalVisible] = useState(false);
   const [lastAssignedOrder, setLastAssignedOrder] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [reports, setReports] = useState({ todayOrders: 0, totalPendingCod: 0 });
 
-  const toggleStatus = (id) => {
-    setDrivers(prev => prev.map(d => {
-      if (d.id === id) {
-        const newStatus = d.status === 'Active' ? 'Suspended' : 'Active';
-        Alert.alert('Status Updated', `Driver ${d.name} has been ${newStatus}.`);
-        return { ...d, status: newStatus };
+  useEffect(() => {
+    fetchAdminData();
+  }, [activeTab]);
+
+  const fetchAdminData = async () => {
+    try {
+      setLoading(true);
+      if (activeTab === 'riders') {
+        const res = await api.get('/admin/delivery-partners');
+        if (res.data.success) {
+          // Map backend driver to expected format
+          setDrivers(res.data.data.map(d => ({
+            id: d._id,
+            name: d.user?.name || 'Unknown',
+            status: d.isVerified ? 'Active' : 'Suspended',
+            deliveries: d.totalDeliveries || 0,
+            cod: d.earnings?.codCollected || 0
+          })));
+        }
+      } else {
+        const res = await api.get('/admin/reports');
+        if (res.data.success) {
+          setReports(res.data.data);
+        }
       }
-      return d;
-    }));
+    } catch (e) {
+      console.error(e);
+      Alert.alert('Error', 'Failed to load admin data');
+    } finally {
+      setLoading(false);
+    }
   };
 
-  const handleAssignOrder = () => {
-    const dummyOrder = {
-      id: `ORD-${Math.floor(1000 + Math.random() * 9000)}`,
-      pickup: 'Admin Dispatch Hub',
-      pickupAddress: 'Main Warehouse',
-      delivery: 'Customer Location',
-      deliveryAddress: 'Auto Assigned Route',
-      orderValue: 800,
-      paymentMethod: 'Prepaid',
-      estimatedTime: `${Math.floor(Math.random() * 30 + 15)} mins`,
-      estimatedDistance: `${(Math.random() * 8 + 2).toFixed(1)} km`,
-      items: ['Custom Gift Basket'],
-      customerName: 'Admin Assignment',
-      customerPhone: '+91 00000 00000',
-      instructions: 'Urgent Delivery',
-      codAmount: 0
-    };
+  const toggleStatus = async (id, currentStatus) => {
+    try {
+      const res = await api.patch(`/admin/delivery-partners/${id}/status`);
+      if (res.data.success) {
+        setDrivers(prev => prev.map(d => {
+          if (d.id === id) {
+            const newStatus = currentStatus === 'Active' ? 'Suspended' : 'Active';
+            Alert.alert('Status Updated', `Driver ${d.name} has been ${newStatus}.`);
+            return { ...d, status: newStatus };
+          }
+          return d;
+        }));
+      }
+    } catch (e) {
+      Alert.alert('Error', 'Could not update status');
+    }
+  };
 
-    const newNotif = {
-      id: Date.now().toString(),
-      type: 'system',
-      title: 'Admin Force-Assigned Order',
-      message: `Order ${dummyOrder.id} pushed to queue. Distance: ${dummyOrder.estimatedDistance}`,
-      time: 'Just now',
-      read: false
-    };
-
-    updateUser({ 
-      pendingRequests: [dummyOrder, ...(user.pendingRequests || [])],
-      notifications: [newNotif, ...(user.notifications || [])]
-    });
-
-    setLastAssignedOrder(dummyOrder.id);
-    setAssignModalVisible(true);
+  const handleAssignOrder = async () => {
+    try {
+      const res = await api.post('/admin/orders/assign-pending');
+      if (res.data.success) {
+        setLastAssignedOrder(res.data.data.order._id);
+        setAssignModalVisible(true);
+      }
+    } catch (e) {
+      Alert.alert('Error', e.response?.data?.message || 'Failed to assign order (none pending?)');
+    }
   };
 
   const handleTrackRider = (name) => {
     navigation.navigate('LiveTracking');
   };
 
-  const handleBulkReminders = () => {
-    const newNotif = {
-      id: Date.now().toString(),
-      type: 'warning',
-      title: 'Admin Action',
-      message: 'Bulk COD Reminders were broadcasted to all active drivers.',
-      time: 'Just now',
-      read: false
-    };
-    
-    updateUser({ notifications: [newNotif, ...(user.notifications || [])] });
-
-    // Simulate drivers paying off their COD after reminder
-    setTimeout(() => {
-      setDrivers(prev => prev.map(d => ({ ...d, cod: 0 })));
-    }, 1500);
-
-    setBulkModalVisible(true);
+  const handleBulkReminders = async () => {
+    try {
+      const res = await api.post('/notifications/broadcast', {
+        title: 'Admin Action',
+        message: 'Bulk COD Reminders were broadcasted to all active drivers.',
+        type: 'warning'
+      });
+      if (res.data.success) {
+        setBulkModalVisible(true);
+      }
+    } catch (e) {
+      Alert.alert('Error', 'Failed to send bulk reminders');
+    }
   };
 
   return (
@@ -148,7 +156,7 @@ export default function AdminDashboardScreen({ navigation }) {
                   </TouchableOpacity>
                   <TouchableOpacity 
                     style={[styles.actionBtn, { borderColor: driver.status === 'Active' ? colors.error : colors.success }]} 
-                    onPress={() => toggleStatus(driver.id)}
+                    onPress={() => toggleStatus(driver.id, driver.status)}
                   >
                     <Ionicons name={driver.status === 'Active' ? 'ban' : 'checkmark-circle'} size={18} color={driver.status === 'Active' ? colors.error : colors.success} />
                     <Text style={[styles.actionBtnText, { color: driver.status === 'Active' ? colors.error : colors.success }]}>
@@ -161,19 +169,25 @@ export default function AdminDashboardScreen({ navigation }) {
           </>
         ) : (
           <View style={styles.reportsContainer}>
-            <View style={styles.reportCard}>
-              <Ionicons name="bar-chart" size={32} color={colors.primary} />
-              <Text style={styles.reportTitle}>Daily Delivery Volume</Text>
-              <Text style={styles.reportValue}>1,245 Orders Today</Text>
-            </View>
-            <View style={styles.reportCard}>
-              <Ionicons name="cash" size={32} color={colors.warning} />
-              <Text style={styles.reportTitle}>Total Pending COD</Text>
-              <Text style={styles.reportValue}>₹{drivers.reduce((acc, curr) => acc + curr.cod, 0)} Unsettled</Text>
-              <TouchableOpacity style={styles.remindBtn} onPress={handleBulkReminders}>
-                <Text style={styles.remindBtnText}>Send Bulk Reminders</Text>
-              </TouchableOpacity>
-            </View>
+            {loading ? (
+              <ActivityIndicator size="large" color={colors.primary} />
+            ) : (
+              <>
+                <View style={styles.reportCard}>
+                  <Ionicons name="bar-chart" size={32} color={colors.primary} />
+                  <Text style={styles.reportTitle}>Daily Delivery Volume</Text>
+                  <Text style={styles.reportValue}>{reports.todayOrders} Orders Today</Text>
+                </View>
+                <View style={styles.reportCard}>
+                  <Ionicons name="cash" size={32} color={colors.warning} />
+                  <Text style={styles.reportTitle}>Total Pending COD</Text>
+                  <Text style={styles.reportValue}>₹{reports.totalPendingCod} Unsettled</Text>
+                  <TouchableOpacity style={styles.remindBtn} onPress={handleBulkReminders}>
+                    <Text style={styles.remindBtnText}>Send Bulk Reminders</Text>
+                  </TouchableOpacity>
+                </View>
+              </>
+            )}
           </View>
         )}
       </ScrollView>

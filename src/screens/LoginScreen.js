@@ -1,4 +1,5 @@
 import React, { useContext, useState } from 'react';
+import { ActivityIndicator } from 'react-native';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, Image, KeyboardAvoidingView, Platform, ScrollView, Switch, Alert } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -11,19 +12,44 @@ export default function LoginScreen({ navigation }) {
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(false);
 
-  const handleLogin = () => {
-    // Basic validation skip for mock frontend
-    login();
+  const [isLoading, setIsLoading] = useState(false);
+
+  const handleLogin = async () => {
+    if (!email || !password) {
+      const msg = "Please enter both email and password.";
+      Platform.OS === 'web' ? window.alert(msg) : Alert.alert('Error', msg);
+      return;
+    }
+    
+    setIsLoading(true);
+    const result = await login(email, password);
+    setIsLoading(false);
+    
+    if (!result.success) {
+      Platform.OS === 'web' ? window.alert(result.message) : Alert.alert('Login Failed', result.message);
+    }
   };
 
-  const handleForgotPassword = () => {
+  const handleForgotPassword = async () => {
     if (!email) {
       const msg = "Please enter your email address first to receive a reset link.";
       Platform.OS === 'web' ? window.alert(msg) : Alert.alert('Email Required', msg);
       return;
     }
-    const msg = `Password reset link sent to ${email}!`;
-    Platform.OS === 'web' ? window.alert(msg) : Alert.alert('Link Sent', msg);
+    
+    try {
+      // Lazy import api if needed, or assume it's imported (wait, it's NOT imported yet).
+      // I will add the import above.
+      const api = require('../utils/api').default;
+      const res = await api.post('/auth/forgot-password', { email });
+      if (res.data.success) {
+        const msg = `Password reset link sent to ${email}!`;
+        Platform.OS === 'web' ? window.alert(msg) : Alert.alert('Link Sent', msg);
+      }
+    } catch (e) {
+      const msg = e.response?.data?.message || 'Failed to send reset link';
+      Platform.OS === 'web' ? window.alert(msg) : Alert.alert('Error', msg);
+    }
   };
 
   return (
@@ -77,9 +103,13 @@ export default function LoginScreen({ navigation }) {
             </TouchableOpacity>
           </View>
 
-          <TouchableOpacity style={styles.loginButtonWrapper} onPress={handleLogin}>
+          <TouchableOpacity style={styles.loginButtonWrapper} onPress={handleLogin} disabled={isLoading}>
             <View style={[styles.loginButton, { backgroundColor: colors.primary }]}>
-              <Text style={styles.loginButtonText}>LOGIN</Text>
+              {isLoading ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <Text style={styles.loginButtonText}>LOGIN</Text>
+              )}
             </View>
           </TouchableOpacity>
 

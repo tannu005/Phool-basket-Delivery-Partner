@@ -5,14 +5,21 @@ import { Ionicons } from '@expo/vector-icons';
 import { colors, spacing, radius, shadows } from '../theme';
 import SwipeButton from '../components/SwipeButton';
 import { AuthContext } from '../context/AuthContext';
+import api from '../utils/api';
 
 export default function OrderDetailsScreen({ route, navigation }) {
   const { order } = route.params;
   const { user, updateUser } = React.useContext(AuthContext);
 
-  const handleAccept = () => {
-    navigation.goBack();
-    navigation.navigate('DeliveryWorkflow', { order });
+  const handleAccept = async () => {
+    try {
+      await api.patch(`/delivery/orders/${order._id || order.id}/status`, { status: 'accepted' });
+      navigation.goBack();
+      navigation.navigate('DeliveryWorkflow', { order });
+    } catch (e) {
+      console.error('Failed to accept order', e);
+      alert('Failed to accept order. It might have been assigned to someone else.');
+    }
   };
 
   return (
@@ -28,14 +35,14 @@ export default function OrderDetailsScreen({ route, navigation }) {
 
         <View style={styles.card}>
           <View style={styles.headerRow}>
-            <Text style={styles.orderId}>{order.id}</Text>
+            <Text style={styles.orderId}>{order.orderNumber || order.id}</Text>
             <View style={styles.badge}>
-              <Text style={styles.badgeText}>{order.paymentMethod}</Text>
+              <Text style={styles.badgeText}>{order.payment?.method || order.paymentMethod}</Text>
             </View>
           </View>
-          <Text style={styles.amount}>Order Value: ₹{order.orderValue}</Text>
-          {order.paymentMethod === 'COD' && (
-            <Text style={styles.codAlert}>Collect Cash: ₹{order.codAmount}</Text>
+          <Text style={styles.amount}>Order Value: ₹{order.pricing?.total || order.amount || 0}</Text>
+          {(order.payment?.method === 'COD' || order.paymentMethod === 'COD') && (
+            <Text style={styles.codAlert}>Collect Cash: ₹{order.pricing?.total || order.amount || 0}</Text>
           )}
         </View>
 
@@ -47,8 +54,8 @@ export default function OrderDetailsScreen({ route, navigation }) {
               <Ionicons name="storefront" size={20} color={colors.primary} />
             </View>
             <View style={styles.addressTextContainer}>
-              <Text style={styles.addressTitle}>Pickup: {order.pickup}</Text>
-              <Text style={styles.addressText}>{order.pickupAddress}</Text>
+              <Text style={styles.addressTitle}>Pickup: Store Location</Text>
+              <Text style={styles.addressText}>Central Florist Hub, DLF Phase 3</Text>
             </View>
           </View>
 
@@ -57,8 +64,8 @@ export default function OrderDetailsScreen({ route, navigation }) {
               <Ionicons name="location" size={20} color={colors.secondary} />
             </View>
             <View style={styles.addressTextContainer}>
-              <Text style={styles.addressTitle}>Delivery: {order.delivery}</Text>
-              <Text style={styles.addressText}>{order.deliveryAddress}</Text>
+              <Text style={styles.addressTitle}>Delivery: {order.shippingAddress?.fullName || 'Customer'}</Text>
+              <Text style={styles.addressText}>{order.shippingAddress?.street}, {order.shippingAddress?.city}</Text>
             </View>
           </View>
         </View>
@@ -67,34 +74,34 @@ export default function OrderDetailsScreen({ route, navigation }) {
           <Text style={styles.sectionTitle}>Customer Details</Text>
           <View style={styles.customerRow}>
             <Ionicons name="person" size={20} color={colors.textSecondary} />
-            <Text style={styles.customerText}>{order.customerName}</Text>
+            <Text style={styles.customerText}>{order.shippingAddress?.fullName || order.customerName}</Text>
           </View>
           <View style={styles.customerRow}>
             <Ionicons name="call" size={20} color={colors.textSecondary} />
-            <Text style={styles.customerText}>{order.customerPhone}</Text>
+            <Text style={styles.customerText}>{order.shippingAddress?.phone || order.customerPhone}</Text>
           </View>
         </View>
 
         <View style={styles.card}>
           <Text style={styles.sectionTitle}>Items to Deliver</Text>
-          {order.items.map((item, index) => (
+          {order.items?.map((item, index) => (
             <View key={index} style={styles.itemRow}>
               <Ionicons name="cube-outline" size={20} color={colors.textSecondary} />
-              <Text style={styles.itemText}>{item}</Text>
+              <Text style={styles.itemText}>{item.quantity ? `${item.quantity}x ` : ''}{item.name || item.product?.name || item}</Text>
             </View>
           ))}
         </View>
 
         <View style={styles.card}>
           <Text style={styles.sectionTitle}>Delivery Instructions</Text>
-          <Text style={styles.instructionsText}>{order.instructions}</Text>
+          <Text style={styles.instructionsText}>{order.deliveryInstructions || order.instructions || "None"}</Text>
         </View>
 
         <View style={styles.footer}>
           <TouchableOpacity 
             style={styles.rejectBtn} 
             onPress={() => {
-              updateUser({ pendingRequests: user.pendingRequests.filter(r => r.id !== order.id) });
+              // Usually we wouldn't update Context, but this is a stub. We'd call an API to reject if it exists.
               navigation.goBack();
             }}
           >

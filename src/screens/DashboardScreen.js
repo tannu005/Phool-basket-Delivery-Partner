@@ -1,12 +1,42 @@
-import React, { useContext } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image } from 'react-native';
+import React, { useContext, useState, useEffect } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { colors, spacing, radius, shadows } from '../theme';
 import { AuthContext } from '../context/AuthContext';
+import api from '../utils/api';
 
 export default function DashboardScreen({ navigation }) {
   const { user, updateUser } = useContext(AuthContext);
+  const [dashboardData, setDashboardData] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    fetchDashboard();
+  }, []);
+
+  const fetchDashboard = async () => {
+    try {
+      const res = await api.get('/delivery/dashboard');
+      if (res.data.success) {
+        setDashboardData(res.data.data);
+      }
+    } catch (error) {
+      console.error('Failed to fetch dashboard data:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (loading || !dashboardData) {
+    return (
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
+        <ActivityIndicator size="large" color={colors.primary} />
+      </View>
+    );
+  }
+
+  const { partner, todayStats, activeOrders, availableOrders } = dashboardData;
 
   return (
     <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
@@ -16,8 +46,8 @@ export default function DashboardScreen({ navigation }) {
         {/* Minimal Header */}
         <View style={styles.header}>
           <View>
-            <Text style={styles.greeting}>Hello, {user.name.split(' ')[0]} 👋</Text>
-            <Text style={styles.status}>Ready to hit the road</Text>
+            <Text style={styles.greeting}>Hello, {partner.name?.split(' ')[0] || user.name?.split(' ')[0]} 👋</Text>
+            <Text style={styles.status}>{partner.isOnDuty ? 'Ready to hit the road' : 'Off Duty'}</Text>
           </View>
           <View style={styles.headerActions}>
             <TouchableOpacity onPress={() => navigation.navigate('Notifications')} style={styles.iconBtn}>
@@ -25,8 +55,8 @@ export default function DashboardScreen({ navigation }) {
               <View style={styles.notificationBadge} />
             </TouchableOpacity>
             <TouchableOpacity onPress={() => navigation.navigate('Profile')} style={styles.avatarPlaceholder}>
-              {user.avatar ? (
-                <Image source={{ uri: user.avatar }} style={{ width: 44, height: 44, borderRadius: 22 }} />
+              {partner.avatar ? (
+                <Image source={{ uri: partner.avatar }} style={{ width: 44, height: 44, borderRadius: 22 }} />
               ) : (
                 <Ionicons name="person" size={20} color={colors.primary} />
               )}
@@ -45,14 +75,14 @@ export default function DashboardScreen({ navigation }) {
             <Text style={styles.heroTitle}>Today's Earnings</Text>
             <Ionicons name="wallet-outline" size={24} color="rgba(255,255,255,0.8)" />
           </View>
-          <Text style={styles.heroAmount}>₹{user.earnings.today}</Text>
+          <Text style={styles.heroAmount}>₹{todayStats.earnings}</Text>
           
           <View style={styles.heroDivider} />
           
           <View style={styles.heroBottom}>
             <View>
-              <Text style={styles.heroSubtitle}>COD Cash to Deposit</Text>
-              <Text style={styles.heroSubAmount}>₹{user.earnings.codCollected}</Text>
+              <Text style={styles.heroSubtitle}>Orders Today</Text>
+              <Text style={styles.heroSubAmount}>{todayStats.orders}</Text>
             </View>
             <TouchableOpacity 
               style={styles.settleBtn}
@@ -68,7 +98,7 @@ export default function DashboardScreen({ navigation }) {
         <View style={styles.pipelineCard}>
           <View style={styles.pipelineStep}>
             <View style={[styles.pipelineCircle, { backgroundColor: colors.primary + '20' }]}>
-              <Text style={[styles.pipelineCount, { color: colors.primary }]}>3</Text>
+              <Text style={[styles.pipelineCount, { color: colors.primary }]}>{activeOrders.length}</Text>
             </View>
             <Text style={styles.pipelineLabel}>Active</Text>
           </View>
@@ -77,7 +107,7 @@ export default function DashboardScreen({ navigation }) {
           
           <View style={styles.pipelineStep}>
             <View style={[styles.pipelineCircle, { backgroundColor: colors.warning + '20' }]}>
-              <Text style={[styles.pipelineCount, { color: colors.warning }]}>{user.pendingRequests?.length || 0}</Text>
+              <Text style={[styles.pipelineCount, { color: colors.warning }]}>{availableOrders.length}</Text>
             </View>
             <Text style={styles.pipelineLabel}>Pending</Text>
           </View>
@@ -86,7 +116,7 @@ export default function DashboardScreen({ navigation }) {
           
           <View style={styles.pipelineStep}>
             <View style={[styles.pipelineCircle, { backgroundColor: colors.success + '20' }]}>
-              <Text style={[styles.pipelineCount, { color: colors.success }]}>{user.stats.completedToday}</Text>
+              <Text style={[styles.pipelineCount, { color: colors.success }]}>{todayStats.orders}</Text>
             </View>
             <Text style={styles.pipelineLabel}>Completed</Text>
           </View>
@@ -101,7 +131,7 @@ export default function DashboardScreen({ navigation }) {
               <Text style={styles.milestoneSubtitle}>Keep up the great work!</Text>
             </View>
           </View>
-          <Text style={styles.milestoneCount}>{user.stats.totalDeliveries} <Text style={{fontSize: 14, fontWeight: 'normal'}}>Deliveries</Text></Text>
+          <Text style={styles.milestoneCount}>{user.stats?.totalDeliveries || todayStats.orders} <Text style={{fontSize: 14, fontWeight: 'normal'}}>Deliveries</Text></Text>
         </View>
 
         {/* New Requests Section */}
@@ -112,15 +142,15 @@ export default function DashboardScreen({ navigation }) {
           </TouchableOpacity>
         </View>
 
-        {user.pendingRequests?.length === 0 ? (
+        {availableOrders.length === 0 ? (
            <View style={styles.emptyState}>
              <Ionicons name="bicycle-outline" size={48} color={colors.border} />
              <Text style={styles.emptyText}>No new requests right now.</Text>
            </View>
         ) : (
-          user.pendingRequests?.map((req) => (
+          availableOrders.map((req) => (
             <TouchableOpacity 
-              key={req.id} 
+              key={req._id} 
               style={styles.requestCard}
               onPress={() => navigation.navigate('OrderDetails', { order: req })}
               activeOpacity={0.9}
@@ -128,10 +158,10 @@ export default function DashboardScreen({ navigation }) {
               <View style={styles.reqHeader}>
                 <View style={{flexDirection: 'row', alignItems: 'center'}}>
                   <View style={styles.reqIndicator} />
-                  <Text style={styles.reqId}>{req.id}</Text>
+                  <Text style={styles.reqId}>{req.orderNumber}</Text>
                 </View>
-                <View style={[styles.badge, req.paymentMethod === 'COD' && styles.badgeCod]}>
-                  <Text style={[styles.badgeText, req.paymentMethod === 'COD' && styles.badgeTextCod]}>{req.paymentMethod}</Text>
+                <View style={[styles.badge, req.payment?.method === 'COD' && styles.badgeCod]}>
+                  <Text style={[styles.badgeText, req.payment?.method === 'COD' && styles.badgeTextCod]}>{req.payment?.method || 'PREPAID'}</Text>
                 </View>
               </View>
               
@@ -142,26 +172,20 @@ export default function DashboardScreen({ navigation }) {
                   <View style={[styles.timelineDot, { borderColor: colors.secondary, backgroundColor: colors.secondary }]} />
                 </View>
                 <View style={styles.locationDetails}>
-                  <Text style={styles.locationText} numberOfLines={1}>{req.pickup}</Text>
+                  <Text style={styles.locationText} numberOfLines={1}>Store Location</Text>
                   <View style={{height: spacing.lg}} />
-                  <Text style={styles.locationText} numberOfLines={1}>{req.delivery}</Text>
+                  <Text style={styles.locationText} numberOfLines={1}>{req.shippingAddress?.street}</Text>
                 </View>
               </View>
 
               <View style={styles.reqFooter}>
-                <Text style={styles.distanceText}>{req.estimatedDistance} • {req.estimatedTime}</Text>
+                <Text style={styles.distanceText}>Est. ₹{req.pricing?.total ? (req.pricing.total * 0.1).toFixed(0) : '50'} Delivery Fee</Text>
                 <View style={styles.actionButtons}>
-                  <TouchableOpacity 
-                    style={styles.rejectBtn}
-                    onPress={() => updateUser({ pendingRequests: user.pendingRequests.filter(r => r.id !== req.id) })}
-                  >
-                    <Text style={styles.rejectBtnText}>Reject</Text>
-                  </TouchableOpacity>
                   <TouchableOpacity 
                     style={styles.acceptBtn}
                     onPress={() => navigation.navigate('DeliveryWorkflow', { order: req })}
                   >
-                    <Text style={styles.acceptBtnText}>Accept</Text>
+                    <Text style={styles.acceptBtnText}>View & Accept</Text>
                   </TouchableOpacity>
                 </View>
               </View>
@@ -218,9 +242,9 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: colors.primary + '20',
-    justifyContent: 'center',
+    backgroundColor: colors.primary,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   notificationBadge: {
     position: 'absolute',

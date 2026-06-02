@@ -4,13 +4,16 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { AuthContext } from '../context/AuthContext';
 import { colors, spacing, radius, shadows } from '../theme';
+import api from '../utils/api';
 
 export default function EditProfileScreen({ navigation }) {
   const { user, updateUser } = React.useContext(AuthContext);
   
   const [name, setName] = React.useState(user?.name || '');
-  const [mobile, setMobile] = React.useState(user?.mobile || '');
+  const [mobile, setMobile] = React.useState(user?.phone || user?.mobile || '');
   const [avatarUri, setAvatarUri] = React.useState(user?.avatar || null);
+  const [loading, setLoading] = React.useState(false);
+  const [avatarFile, setAvatarFile] = React.useState(null);
 
   const handleUploadPhoto = () => {
     if (Platform.OS === 'web') {
@@ -20,6 +23,7 @@ export default function EditProfileScreen({ navigation }) {
       input.onchange = (e) => {
         const file = e.target.files[0];
         if (file) {
+          setAvatarFile(file);
           const reader = new FileReader();
           reader.onload = (event) => {
             setAvatarUri(event.target.result);
@@ -33,14 +37,34 @@ export default function EditProfileScreen({ navigation }) {
     }
   };
 
-  const handleSave = () => {
-    updateUser({ name, mobile, avatar: avatarUri });
-    if (Platform.OS === 'web') {
-      window.alert('Profile Updated Successfully!');
-    } else {
-      Alert.alert('Success', 'Profile Updated Successfully!');
+  const handleSave = async () => {
+    try {
+      setLoading(true);
+      const res = await api.put('/auth/me', { name, phone: mobile });
+      
+      let finalAvatarUrl = avatarUri;
+      if (avatarFile) {
+        const formData = new FormData();
+        formData.append('image', avatarFile);
+        const avatarRes = await api.put('/auth/me/avatar', formData, {
+          headers: { 'Content-Type': 'multipart/form-data' }
+        });
+        if (avatarRes.data.success) {
+          finalAvatarUrl = avatarRes.data.data.user.avatar;
+        }
+      }
+
+      updateUser({ ...user, name, phone: mobile, mobile: mobile, avatar: finalAvatarUrl });
+      
+      const msg = 'Profile Updated Successfully!';
+      Platform.OS === 'web' ? window.alert(msg) : Alert.alert('Success', msg);
+      navigation.goBack();
+    } catch (e) {
+      const msg = e.response?.data?.message || 'Failed to update profile';
+      Platform.OS === 'web' ? window.alert(msg) : Alert.alert('Error', msg);
+    } finally {
+      setLoading(false);
     }
-    navigation.goBack();
   };
 
   return (
@@ -91,8 +115,8 @@ export default function EditProfileScreen({ navigation }) {
         <Text style={styles.label}>Change Password</Text>
         <TextInput style={styles.input} placeholder="Enter new password" secureTextEntry />
 
-        <TouchableOpacity style={styles.saveBtn} onPress={handleSave}>
-          <Text style={styles.saveBtnText}>Save Changes</Text>
+        <TouchableOpacity style={[styles.saveBtn, loading && {opacity: 0.7}]} onPress={handleSave} disabled={loading}>
+          <Text style={styles.saveBtnText}>{loading ? 'Saving...' : 'Save Changes'}</Text>
         </TouchableOpacity>
       </ScrollView>
     </SafeAreaView>
@@ -133,7 +157,7 @@ const styles = StyleSheet.create({
     width: 100,
     height: 100,
     borderRadius: 50,
-    backgroundColor: colors.border,
+    backgroundColor: colors.primary,
     justifyContent: 'center',
     alignItems: 'center',
     position: 'relative',

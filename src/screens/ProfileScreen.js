@@ -20,7 +20,7 @@ export default function ProfileScreen({ navigation }) {
     <SafeAreaView style={styles.safeArea}>
       <ScrollView style={styles.container}>
         <View style={styles.header}>
-          <View style={styles.avatarPlaceholder}>
+          <View style={styles.avatar}>
             {user.avatar ? (
               <Image source={{ uri: user.avatar }} style={{ width: 80, height: 80, borderRadius: 40 }} />
             ) : (
@@ -105,6 +105,19 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: spacing.md,
+  },
+  editBadge: {
+    position: 'absolute',
+    bottom: 0,
+    right: 0,
+    backgroundColor: colors.secondary,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 2,
+    borderColor: colors.card,
   },
   name: {
     fontSize: 24,

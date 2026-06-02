@@ -11,8 +11,6 @@ export default function SettingsScreen({ navigation }) {
   const [pushEnabled, setPushEnabled] = useState(true);
   const [autoAccept, setAutoAccept] = useState(false);
   const [soundAlerts, setSoundAlerts] = useState(true);
-  const [autoModalVisible, setAutoModalVisible] = useState(false);
-  const [lastAssignedOrder, setLastAssignedOrder] = useState(null);
 
   const toggleDarkMode = (value) => {
     updateUser({ darkMode: value });
@@ -63,44 +61,7 @@ export default function SettingsScreen({ navigation }) {
             title="Auto-Accept Orders" 
             subtitle="Automatically accept nearby orders" 
             value={autoAccept} 
-            onValueChange={(val) => {
-              setAutoAccept(val);
-              if (val) {
-                // Simulate an auto-accepted order
-                const dummyOrder = {
-                  id: `PB-${Math.floor(1000 + Math.random() * 9000)}`,
-                  pickup: 'Lily Florist',
-                  pickupAddress: '42 Blossom St',
-                  delivery: 'Office Park Block B',
-                  deliveryAddress: 'Floor 3, Tech Solutions',
-                  orderValue: 1250,
-                  paymentMethod: 'Prepaid',
-                  estimatedTime: `${Math.floor(Math.random() * 20 + 10)} mins`,
-                  estimatedDistance: `${(Math.random() * 5 + 1).toFixed(1)} km`,
-                  items: ['Premium Roses Bouquet x1'],
-                  customerName: 'Neha Sharma',
-                  customerPhone: '+91 98765 43211',
-                  instructions: 'Leave at reception',
-                  codAmount: 0
-                };
-
-                const newNotif = {
-                  id: Date.now().toString(),
-                  type: 'order',
-                  title: 'New Auto-Assigned Order',
-                  message: `Order ${dummyOrder.id} has been added. Distance: ${dummyOrder.estimatedDistance}`,
-                  time: 'Just now',
-                  read: false
-                };
-
-                updateUser({ 
-                  pendingRequests: [dummyOrder, ...(user.pendingRequests || [])],
-                  notifications: [newNotif, ...(user.notifications || [])]
-                });
-                setLastAssignedOrder(dummyOrder.id);
-                setAutoModalVisible(true);
-              }
-            }} 
+            onValueChange={setAutoAccept} 
           />
           <View style={styles.divider} />
           <SettingRow 
@@ -166,21 +127,7 @@ export default function SettingsScreen({ navigation }) {
         <Text style={styles.versionText}>App Version 1.0.0 (Beta)</Text>
       </ScrollView>
 
-      {/* Auto-Accept Modal */}
-      <Modal visible={autoModalVisible} transparent={true} animationType="fade">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <Ionicons name="flash" size={60} color={colors.warning} style={{ marginBottom: 10 }} />
-            <Text style={styles.modalTitle}>Auto-Accepted!</Text>
-            <Text style={styles.modalText}>Order {lastAssignedOrder} has been instantly added to your queue.</Text>
-            <Text style={styles.modalSubText}>Check your Dashboard to view details.</Text>
-            
-            <TouchableOpacity style={[styles.modalBtnPrimary, { marginTop: 20, width: '100%' }]} onPress={() => setAutoModalVisible(false)}>
-              <Text style={styles.modalBtnPrimaryText}>Got It</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
+
 
     </SafeAreaView>
   );

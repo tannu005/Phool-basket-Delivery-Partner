@@ -1,17 +1,17 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Platform, Modal } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Platform, Modal, TextInput, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, spacing, radius, shadows } from '../theme';
 import { AuthContext } from '../context/AuthContext';
+import api from '../utils/api';
 
 const STATUS_FLOW = [
-  { id: 'accepted', label: 'Order Accepted' },
-  { id: 'reached_pickup', label: 'Reached Pickup Location' },
-  { id: 'picked_up', label: 'Order Picked Up' },
-  { id: 'out_for_delivery', label: 'Out for Delivery' },
-  { id: 'reached_drop', label: 'Reached Customer Location' },
-  { id: 'delivered', label: 'Delivered Successfully' },
+  { id: 'accepted', label: 'Order Accepted', apiStatus: 'accepted' },
+  { id: 'reached_store', label: 'Reached Pickup Location', apiStatus: 'reached_store' },
+  { id: 'picked_up', label: 'Order Picked Up', apiStatus: 'picked_up' },
+  { id: 'out_for_delivery', label: 'Out for Delivery', apiStatus: null }, // Automatically set by backend
+  { id: 'delivered', label: 'Delivered Successfully', apiStatus: 'delivered' },
 ];
 
 export default function DeliveryWorkflowScreen({ route, navigation }) {
@@ -20,52 +20,71 @@ export default function DeliveryWorkflowScreen({ route, navigation }) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [finishModalVisible, setFinishModalVisible] = useState(false);
   const [failModalVisible, setFailModalVisible] = useState(false);
+  const [otpModalVisible, setOtpModalVisible] = useState(false);
+  const [otp, setOtp] = useState('');
   const [earnedAmount, setEarnedAmount] = useState(0);
+  const [loading, setLoading] = useState(false);
 
+  useEffect(() => {
+    // init step based on order status
+    if (order.status === 'SHIPPED') {
+      setCurrentIndex(1); // At least accepted
+    } else if (order.status === 'OUT_FOR_DELIVERY') {
+      setCurrentIndex(3);
+    }
+  }, [order.status]);
   // Dynamically add a Collect Cash step before Delivery if COD
   const flowSteps = React.useMemo(() => {
-    if (order.paymentMethod === 'COD') {
+    if (order.payment?.method === 'COD' || order.paymentMethod === 'COD') {
       const steps = [...STATUS_FLOW];
-      steps.splice(4, 0, { id: 'collect_cash', label: `Collect ₹${order.codAmount} Cash`, icon: 'cash' });
+      steps.splice(4, 0, { id: 'collect_cash', label: `Collect ₹${order.pricing?.total || order.codAmount} Cash`, icon: 'cash', apiStatus: null });
       return steps;
     }
     return STATUS_FLOW;
   }, [order]);
 
-  const handleNextStep = () => {
-    if (currentIndex < flowSteps.length - 1) {
-      setCurrentIndex(currentIndex + 1);
+  const handleNextStep = async () => {
+    const nextStep = flowSteps[currentIndex + 1];
+    if (!nextStep) return;
+
+    if (nextStep.id === 'delivered' || nextStep.apiStatus === 'delivered') {
+      // Trigger OTP flow
+      setOtpModalVisible(true);
+      return;
+    }
+
+    if (nextStep.apiStatus) {
+      setLoading(true);
+      try {
+        await api.patch(`/delivery/orders/${order._id || order.id}/status`, { status: nextStep.apiStatus });
+        setCurrentIndex(currentIndex + 1);
+      } catch (e) {
+        console.error('Failed to update status', e);
+        Alert.alert('Error', e.response?.data?.message || 'Failed to update delivery status');
+      } finally {
+        setLoading(false);
+      }
     } else {
-      // Calculate new stats
-      const deliveryEarnings = 45; // Fixed rate per delivery for prototype
-      const newCodCollected = order.paymentMethod === 'COD' ? user.earnings.codCollected + order.codAmount : user.earnings.codCollected;
-      
-      const newNotif = {
-        id: Date.now().toString(),
-        type: 'payment',
-        title: 'Delivery Completed',
-        message: `You earned ₹${deliveryEarnings} for order ${order.id}.`,
-        time: 'Just now',
-        read: false
-      };
+      setCurrentIndex(currentIndex + 1);
+    }
+  };
 
-      updateUser({
-        pendingRequests: user.pendingRequests.filter(r => r.id !== order.id),
-        stats: {
-          ...user.stats,
-          totalDeliveries: user.stats.totalDeliveries + 1,
-          completedToday: user.stats.completedToday + 1,
-        },
-        earnings: {
-          ...user.earnings,
-          today: user.earnings.today + deliveryEarnings,
-          codCollected: newCodCollected,
-        },
-        notifications: [newNotif, ...(user.notifications || [])]
-      });
-
-      setEarnedAmount(deliveryEarnings);
+  const verifyOtpAndFinish = async () => {
+    if (!otp || otp.length < 4) {
+      Alert.alert('Error', 'Please enter a valid OTP');
+      return;
+    }
+    setLoading(true);
+    try {
+      await api.post(`/delivery/orders/${order._id || order.id}/verify-otp`, { otp });
+      setOtpModalVisible(false);
+      setEarnedAmount(50); // Flat fee from backend logic
       setFinishModalVisible(true);
+    } catch (e) {
+      console.error('OTP verification failed', e);
+      Alert.alert('Verification Failed', e.response?.data?.message || 'Invalid OTP');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -74,20 +93,8 @@ export default function DeliveryWorkflowScreen({ route, navigation }) {
   };
 
   const confirmFail = () => {
-    const newNotif = {
-      id: Date.now().toString(),
-      type: 'warning',
-      title: 'Delivery Failed',
-      message: `Order ${order.id} was marked as failed.`,
-      time: 'Just now',
-      read: false
-    };
-
-    updateUser({
-      pendingRequests: user.pendingRequests.filter(r => r.id !== order.id),
-      notifications: [newNotif, ...(user.notifications || [])]
-    });
-
+    // Real API might have a 'cancel' or 'fail' endpoint.
+    // For now we'll just close it.
     setFailModalVisible(false);
     navigation.navigate('Main', { screen: 'Dashboard' });
   };
@@ -105,7 +112,7 @@ export default function DeliveryWorkflowScreen({ route, navigation }) {
 
         <ScrollView contentContainerStyle={styles.scrollContent}>
         <View style={styles.headerInfo}>
-          <Text style={styles.orderId}>{order.id}</Text>
+          <Text style={styles.orderId}>{order.orderNumber || order.id}</Text>
           <TouchableOpacity 
             style={styles.mapBtn}
             onPress={() => navigation.navigate('LiveTracking')}
@@ -155,13 +162,12 @@ export default function DeliveryWorkflowScreen({ route, navigation }) {
             );
           })}
         </View>
-        
-        {order.paymentMethod === 'COD' && (
+        {order.payment?.method === 'COD' || order.paymentMethod === 'COD' ? (
           <View style={styles.codBox}>
             <Ionicons name="cash" size={24} color={colors.warning} />
-            <Text style={styles.codText}>COD Amount: ₹{order.codAmount}</Text>
+            <Text style={styles.codText}>COD Amount: ₹{order.pricing?.total || order.codAmount}</Text>
           </View>
-        )}
+        ) : null}
       </ScrollView>
 
       <View style={styles.footer}>
@@ -170,15 +176,49 @@ export default function DeliveryWorkflowScreen({ route, navigation }) {
             <Text style={styles.failBtnText}>Fail Delivery</Text>
           </TouchableOpacity>
         )}
-        <TouchableOpacity style={styles.nextBtnWrapper} onPress={handleNextStep}>
+        <TouchableOpacity style={styles.nextBtnWrapper} onPress={handleNextStep} disabled={loading}>
           <View style={[styles.nextBtn, { backgroundColor: colors.primary }]}>
-            <Text style={styles.nextBtnText}>
-              {currentIndex === flowSteps.length - 1 ? 'FINISH' : 'UPDATE STATUS'}
-            </Text>
+            {loading ? (
+              <ActivityIndicator color="#fff" />
+            ) : (
+              <Text style={styles.nextBtnText}>
+                {currentIndex === flowSteps.length - 1 ? 'FINISH' : 'UPDATE STATUS'}
+              </Text>
+            )}
           </View>
         </TouchableOpacity>
         </View>
       </View>
+
+      {/* OTP Verification Modal */}
+      <Modal visible={otpModalVisible} transparent={true} animationType="slide">
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <Ionicons name="keypad" size={60} color={colors.primary} style={{ marginBottom: 10 }} />
+            <Text style={styles.modalTitle}>Verify OTP</Text>
+            <Text style={styles.modalText}>Please enter the OTP sent to the customer to complete delivery.</Text>
+            
+            <TextInput
+              style={styles.otpInput}
+              keyboardType="number-pad"
+              maxLength={4}
+              value={otp}
+              onChangeText={setOtp}
+              placeholder="----"
+              secureTextEntry
+            />
+
+            <View style={styles.modalButtons}>
+              <TouchableOpacity style={styles.modalBtnCancel} onPress={() => setOtpModalVisible(false)}>
+                <Text style={styles.modalBtnCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.modalBtnPrimary} onPress={verifyOtpAndFinish} disabled={loading}>
+                {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.modalBtnPrimaryText}>Verify</Text>}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {/* Finish Delivery Modal */}
       <Modal visible={finishModalVisible} transparent={true} animationType="slide">
@@ -440,6 +480,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     width: '100%',
+  },
+  otpInput: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    width: '100%',
+    padding: spacing.md,
+    fontSize: 24,
+    textAlign: 'center',
+    marginBottom: spacing.xl,
+    letterSpacing: 10,
+    backgroundColor: colors.background,
   },
   modalBtnCancel: {
     flex: 1,

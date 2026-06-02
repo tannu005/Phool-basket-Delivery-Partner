@@ -4,7 +4,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, spacing, radius, shadows } from '../theme';
 
+import { AuthContext } from '../context/AuthContext';
+
 export default function RegisterScreen({ navigation }) {
+  const { registerDeliveryPartner } = React.useContext(AuthContext);
   const [formData, setFormData] = useState({
     fullName: '',
     mobile: '',
@@ -18,11 +21,30 @@ export default function RegisterScreen({ navigation }) {
     setFormData(prev => ({ ...prev, [name]: value }));
   };
 
-  const handleRegister = () => {
-    // In a real app, verify OTP here.
-    const msg = 'OTP Sent to Email/Mobile. Proceed to Login.';
-    Platform.OS === 'web' ? window.alert(msg) : Alert.alert('Success', msg);
-    navigation.goBack();
+  const handleRegister = async () => {
+    if (!formData.email || !formData.password || !formData.fullName) {
+      const msg = 'Please fill all required fields';
+      Platform.OS === 'web' ? window.alert(msg) : Alert.alert('Error', msg);
+      return;
+    }
+
+    const res = await registerDeliveryPartner({
+      name: formData.fullName,
+      email: formData.email,
+      phone: formData.mobile,
+      password: formData.password,
+      vehicleType: formData.vehicleType,
+      city: formData.city
+    });
+
+    if (res.success) {
+      const msg = 'Registration Successful!';
+      Platform.OS === 'web' ? window.alert(msg) : Alert.alert('Success', msg);
+      // Navigation is handled automatically as AuthContext updates user state
+    } else {
+      const msg = res.message || 'Registration failed';
+      Platform.OS === 'web' ? window.alert(msg) : Alert.alert('Error', msg);
+    }
   };
 
   return (

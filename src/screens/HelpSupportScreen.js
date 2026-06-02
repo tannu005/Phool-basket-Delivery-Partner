@@ -3,19 +3,29 @@ import { View, Text, StyleSheet, TextInput, ScrollView, TouchableOpacity, Platfo
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, spacing, radius, shadows } from '../theme';
+import api from '../utils/api';
 
 export default function HelpSupportScreen({ navigation }) {
   const [message, setMessage] = useState('');
 
-  const handleSend = () => {
+  const handleSend = async () => {
     if (!message.trim()) {
       const msg = "Please enter a message before sending.";
       Platform.OS === 'web' ? window.alert(msg) : Alert.alert('Error', msg);
       return;
     }
-    const msg = "Support ticket created! We'll get back to you shortly.";
-    Platform.OS === 'web' ? window.alert(msg) : Alert.alert('Success', msg);
-    navigation.goBack();
+    
+    try {
+      const res = await api.post('/support', { subject: 'Other', message });
+      if (res.data.success) {
+        const msg = "Support ticket created! We'll get back to you shortly.";
+        Platform.OS === 'web' ? window.alert(msg) : Alert.alert('Success', msg);
+        navigation.goBack();
+      }
+    } catch (e) {
+      const msg = e.response?.data?.message || 'Failed to submit ticket';
+      Platform.OS === 'web' ? window.alert(msg) : Alert.alert('Error', msg);
+    }
   };
 
   const FAQItem = ({ question, answer }) => {

@@ -1,30 +1,52 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, spacing, radius, shadows } from '../theme';
-import { mockActiveOrder } from '../mockData/data';
 import EmptyState from '../components/EmptyState';
-import { AuthContext } from '../context/AuthContext';
+import api from '../utils/api';
 
 export default function DeliveriesScreen({ navigation }) {
-  const { user, updateUser } = React.useContext(AuthContext);
-  const pendingRequests = user.pendingRequests || [];
   const [tab, setTab] = useState('active'); // 'active' or 'new'
+  const [orders, setOrders] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    fetchOrders();
+  }, []);
+
+  const fetchOrders = async () => {
+    setLoading(true);
+    try {
+      const response = await api.get('/delivery/orders');
+      if (response.data.success) {
+        setOrders(response.data.data.orders || []);
+      }
+    } catch (e) {
+      console.error('Failed to fetch orders', e);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const activeOrders = orders.filter(o => ['ACCEPTED', 'OUT_FOR_DELIVERY'].includes(o.deliveryStatus));
+  const newRequests = orders.filter(o => o.deliveryStatus === 'PENDING_DELIVERY_PARTNER');
+  const currentActiveOrder = activeOrders[0]; // Just showing the first one as active
+
 
   const renderActiveOrder = () => (
     <TouchableOpacity 
       style={styles.activeCard}
-      onPress={() => navigation.navigate('DeliveryWorkflow', { order: mockActiveOrder })}
+      onPress={() => navigation.navigate('DeliveryWorkflow', { order: currentActiveOrder })}
     >
       <View style={styles.activeHeader}>
         <Text style={styles.activeTitle}>Ongoing Delivery</Text>
         <View style={styles.statusBadge}>
-          <Text style={styles.statusText}>{mockActiveOrder.status.replace(/_/g, ' ').toUpperCase()}</Text>
+          <Text style={styles.statusText}>{currentActiveOrder.deliveryStatus?.replace(/_/g, ' ').toUpperCase() || 'ACCEPTED'}</Text>
         </View>
       </View>
       <View style={styles.divider} />
-      <Text style={styles.orderId}>{mockActiveOrder.id}</Text>
+      <Text style={styles.orderId}>{currentActiveOrder.orderId}</Text>
       
       <View style={styles.timeline}>
         <View style={styles.timelineDot} />
@@ -34,11 +56,11 @@ export default function DeliveriesScreen({ navigation }) {
       <View style={styles.timelineContent}>
         <View style={styles.timelineRow}>
           <Text style={styles.locationTitle}>Pickup</Text>
-          <Text style={styles.locationSubtitle}>{mockActiveOrder.pickup}</Text>
+          <Text style={styles.locationSubtitle}>Store Location</Text>
         </View>
         <View style={[styles.timelineRow, { marginTop: 24 }]}>
           <Text style={styles.locationTitle}>Delivery</Text>
-          <Text style={styles.locationSubtitle}>{mockActiveOrder.delivery}</Text>
+          <Text style={styles.locationSubtitle}>{currentActiveOrder.shippingAddress?.street}</Text>
         </View>
       </View>
 
@@ -47,7 +69,7 @@ export default function DeliveriesScreen({ navigation }) {
         onPress={() => navigation.navigate('LiveTracking')}
       >
         <Ionicons name="navigate" size={16} color="#fff" />
-        <Text style={styles.trackBtnText}>Track Route (ETA: {mockActiveOrder.eta})</Text>
+        <Text style={styles.trackBtnText}>Track Route</Text>
       </TouchableOpacity>
     </TouchableOpacity>
   );
@@ -58,16 +80,16 @@ export default function DeliveriesScreen({ navigation }) {
       onPress={() => navigation.navigate('OrderDetails', { order: item })}
     >
       <View style={styles.reqHeader}>
-        <Text style={styles.reqId}>{item.id}</Text>
-        <Text style={styles.earnings}>Est. ₹45</Text>
+        <Text style={styles.reqId}>{item.orderId}</Text>
+        <Text style={styles.earnings}>Est. ₹{item.totalAmount ? (item.totalAmount * 0.1).toFixed(0) : '45'}</Text>
       </View>
       <View style={styles.locationRow}>
         <Ionicons name="storefront" size={16} color={colors.primary} />
-        <Text style={styles.locationText}>{item.pickup}</Text>
+        <Text style={styles.locationText}>Store Location</Text>
       </View>
       <View style={styles.locationRow}>
         <Ionicons name="location" size={16} color={colors.secondary} />
-        <Text style={styles.locationText}>{item.delivery}</Text>
+        <Text style={styles.locationText}>{item.shippingAddress?.street}</Text>
       </View>
     </TouchableOpacity>
   );
@@ -79,19 +101,23 @@ export default function DeliveriesScreen({ navigation }) {
           style={[styles.tab, tab === 'active' && styles.activeTab]}
           onPress={() => setTab('active')}
         >
-          <Text style={[styles.tabText, tab === 'active' && styles.activeTabText]}>Active (1)</Text>
+          <Text style={[styles.tabText, tab === 'active' && styles.activeTabText]}>Active ({activeOrders.length})</Text>
         </TouchableOpacity>
         <TouchableOpacity 
           style={[styles.tab, tab === 'new' && styles.activeTab]}
           onPress={() => setTab('new')}
         >
-          <Text style={[styles.tabText, tab === 'new' && styles.activeTabText]}>New Requests ({pendingRequests.length})</Text>
+          <Text style={[styles.tabText, tab === 'new' && styles.activeTabText]}>New Requests ({newRequests.length})</Text>
         </TouchableOpacity>
       </View>
 
-      {tab === 'active' ? (
+      {loading ? (
+        <View style={{ flex: 1, justifyContent: 'center' }}>
+          <ActivityIndicator size="large" color={colors.primary} />
+        </View>
+      ) : tab === 'active' ? (
         <View style={styles.content}>
-          {mockActiveOrder ? renderActiveOrder() : (
+          {currentActiveOrder ? renderActiveOrder() : (
             <EmptyState 
               icon="checkmark-circle-outline" 
               title="No Active Deliveries" 
@@ -102,9 +128,11 @@ export default function DeliveriesScreen({ navigation }) {
       ) : (
         <FlatList
           contentContainerStyle={styles.list}
-          data={pendingRequests}
-          keyExtractor={(item) => item.id}
+          data={newRequests}
+          keyExtractor={(item) => item._id}
           renderItem={renderNewRequest}
+          onRefresh={fetchOrders}
+          refreshing={loading}
           ListEmptyComponent={
             <EmptyState 
               icon="cube-outline" 

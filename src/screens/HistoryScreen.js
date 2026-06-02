@@ -1,45 +1,70 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, spacing, radius, shadows } from '../theme';
-import { mockHistory } from '../mockData/data';
 import EmptyState from '../components/EmptyState';
+import api from '../utils/api';
 
 export default function HistoryScreen({ navigation }) {
   const [filter, setFilter] = useState('all'); // all, delivered, failed
+  const [history, setHistory] = useState([]);
+  const [loading, setLoading] = useState(true);
 
-  const filteredData = mockHistory.filter(item => {
+  useEffect(() => {
+    fetchHistory();
+  }, []);
+
+  const fetchHistory = async () => {
+    setLoading(true);
+    try {
+      const response = await api.get('/delivery/orders');
+      if (response.data.success) {
+        const pastOrders = (response.data.data.orders || []).filter(o => 
+          ['DELIVERED', 'CANCELLED', 'RETURNED'].includes(o.deliveryStatus)
+        );
+        setHistory(pastOrders);
+      }
+    } catch (e) {
+      console.error('Failed to fetch history', e);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const filteredData = history.filter(item => {
     if (filter === 'all') return true;
-    return item.status === filter;
+    if (filter === 'delivered') return item.deliveryStatus === 'DELIVERED';
+    if (filter === 'failed') return ['CANCELLED', 'RETURNED'].includes(item.deliveryStatus);
+    return true;
   });
 
   const renderItem = ({ item }) => {
-    const isFailed = item.status === 'failed';
+    const isFailed = ['CANCELLED', 'RETURNED'].includes(item.deliveryStatus);
     return (
       <View style={styles.card}>
         <View style={styles.cardHeader}>
-          <Text style={styles.orderId}>{item.id}</Text>
+          <Text style={styles.orderId}>{item.orderId}</Text>
           <View style={[styles.statusBadge, isFailed && styles.statusBadgeFailed]}>
             <Text style={[styles.statusText, isFailed && styles.statusTextFailed]}>
-              {item.status.toUpperCase()}
+              {item.deliveryStatus?.toUpperCase() || 'UNKNOWN'}
             </Text>
           </View>
         </View>
 
         <View style={styles.locationRow}>
           <Ionicons name="storefront" size={16} color={colors.textSecondary} />
-          <Text style={styles.locationText}>{item.pickup}</Text>
+          <Text style={styles.locationText}>Store Location</Text>
         </View>
         <View style={styles.locationRow}>
           <Ionicons name="location" size={16} color={colors.textSecondary} />
-          <Text style={styles.locationText}>{item.delivery}</Text>
+          <Text style={styles.locationText}>{item.shippingAddress?.street}</Text>
         </View>
 
         <View style={styles.footer}>
-          <Text style={styles.dateText}>{new Date(item.date).toLocaleDateString()} • {new Date(item.date).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</Text>
-          {!isFailed && <Text style={styles.amountText}>+ ₹{item.amount}</Text>}
-          {isFailed && <Text style={styles.reasonText}>{item.reason}</Text>}
+          <Text style={styles.dateText}>{new Date(item.updatedAt || item.createdAt).toLocaleDateString()} • {new Date(item.updatedAt || item.createdAt).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</Text>
+          {!isFailed && <Text style={styles.amountText}>+ ₹{item.totalAmount ? (item.totalAmount * 0.1).toFixed(0) : '45'}</Text>}
+          {isFailed && <Text style={styles.reasonText}>Cancelled/Failed</Text>}
         </View>
       </View>
     );
@@ -77,7 +102,11 @@ export default function HistoryScreen({ navigation }) {
           </TouchableOpacity>
         </View>
 
-        {filteredData.length === 0 ? (
+        {loading ? (
+          <View style={{ flex: 1, justifyContent: 'center' }}>
+            <ActivityIndicator size="large" color={colors.primary} />
+          </View>
+        ) : filteredData.length === 0 ? (
           <EmptyState 
             icon="document-text-outline" 
             title="No History Found" 
@@ -87,8 +116,10 @@ export default function HistoryScreen({ navigation }) {
           <FlatList
             contentContainerStyle={styles.list}
             data={filteredData}
-            keyExtractor={item => item.id}
+            keyExtractor={item => item._id}
             renderItem={renderItem}
+            onRefresh={fetchHistory}
+            refreshing={loading}
           />
         )}
       </View>

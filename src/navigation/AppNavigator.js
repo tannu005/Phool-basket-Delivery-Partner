@@ -6,7 +6,6 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { colors } from '../theme';
-import { mockUser, mockRequests, mockNotifications } from '../mockData/data';
 
 // Screens (will be created next)
 import LoginScreen from '../screens/LoginScreen';
@@ -33,6 +32,7 @@ const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
 
 import { AuthContext } from '../context/AuthContext';
+import { useContext } from 'react';
 
 function MainTabs() {
   return (
@@ -67,13 +67,7 @@ function MainTabs() {
 }
 
 export default function AppNavigator() {
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
-  const [user, setUser] = useState({ 
-    ...mockUser, 
-    notifications: mockNotifications,
-    pendingRequests: mockRequests 
-  });
+  const { isLoggedIn, isLoading, user } = useContext(AuthContext);
 
   useEffect(() => {
     // Apply Web Dark Mode via CSS Filter
@@ -88,44 +82,6 @@ export default function AppNavigator() {
     }
   }, [user?.darkMode]);
 
-  useEffect(() => {
-    // Check local storage on app start
-    const checkLoginStatus = async () => {
-      try {
-        const status = await AsyncStorage.getItem('@login_status');
-        if (status === 'true') {
-          setIsLoggedIn(true);
-        }
-      } catch (e) {
-        console.error('Failed to load login status');
-      } finally {
-        setIsLoading(false);
-      }
-    };
-    checkLoginStatus();
-  }, []);
-
-  const authContext = {
-    user,
-    updateUser: (newData) => setUser((prev) => ({ ...prev, ...newData })),
-    login: async () => {
-      try {
-        await AsyncStorage.setItem('@login_status', 'true');
-        setIsLoggedIn(true);
-      } catch (e) {
-        console.error('Failed to save login status');
-      }
-    },
-    logout: async () => {
-      try {
-        await AsyncStorage.removeItem('@login_status');
-        setIsLoggedIn(false);
-      } catch (e) {
-        console.error('Failed to clear login status');
-      }
-    },
-  };
-
   if (isLoading) {
     return (
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.background }}>
@@ -135,7 +91,6 @@ export default function AppNavigator() {
   }
 
   return (
-    <AuthContext.Provider value={authContext}>
       <NavigationContainer>
         <Stack.Navigator screenOptions={{ 
           headerShown: false,
@@ -151,7 +106,11 @@ export default function AppNavigator() {
           ) : (
             // Main App Stack
             <>
-              <Stack.Screen name="Main" component={MainTabs} />
+              {user?.role === 'admin' ? (
+                <Stack.Screen name="Main" component={AdminDashboardScreen} />
+              ) : (
+                <Stack.Screen name="Main" component={MainTabs} />
+              )}
               <Stack.Screen name="OrderDetails" component={OrderDetailsScreen} />
               <Stack.Screen name="DeliveryWorkflow" component={DeliveryWorkflowScreen} />
               <Stack.Screen name="LiveTracking" component={LiveTrackingScreen} />
@@ -169,6 +128,5 @@ export default function AppNavigator() {
           )}
         </Stack.Navigator>
       </NavigationContainer>
-    </AuthContext.Provider>
   );
 }

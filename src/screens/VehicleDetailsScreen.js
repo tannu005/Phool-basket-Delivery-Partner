@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { AuthContext } from '../context/AuthContext';
 import { colors, spacing, radius, shadows } from '../theme';
+import api from '../utils/api';
 
 const VEHICLE_OPTIONS = ['Bike', 'Scooter', 'EV Bike', 'Cycle', 'Car', 'Van'];
 
@@ -12,11 +13,25 @@ export default function VehicleDetailsScreen({ navigation }) {
   const [selectedVehicle, setSelectedVehicle] = useState(user?.vehicleType || 'Bike');
   const [isPickerVisible, setPickerVisible] = useState(false);
 
-  const handleSave = () => {
-    updateUser({ vehicleType: selectedVehicle });
-    const msg = 'Vehicle details updated successfully!';
-    Platform.OS === 'web' ? window.alert(msg) : Alert.alert('Success', msg);
-    navigation.goBack();
+  const [loading, setLoading] = useState(false);
+
+  const handleSave = async () => {
+    try {
+      setLoading(true);
+      const res = await api.put('/delivery/vehicle', { vehicleType: selectedVehicle });
+      if (res.data.success) {
+        // Just update the local context display so it's fresh without a full page reload
+        updateUser({ vehicleType: selectedVehicle });
+        const msg = 'Vehicle details updated successfully!';
+        Platform.OS === 'web' ? window.alert(msg) : Alert.alert('Success', msg);
+        navigation.goBack();
+      }
+    } catch (e) {
+      const msg = e.response?.data?.message || 'Failed to update vehicle details';
+      Platform.OS === 'web' ? window.alert(msg) : Alert.alert('Error', msg);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const renderOption = ({ item }) => (
@@ -53,8 +68,8 @@ export default function VehicleDetailsScreen({ navigation }) {
           <Ionicons name="chevron-down" size={20} color={colors.textSecondary} />
         </TouchableOpacity>
 
-        <TouchableOpacity style={styles.saveBtn} onPress={handleSave}>
-          <Text style={styles.saveBtnText}>Update Vehicle</Text>
+        <TouchableOpacity style={[styles.saveBtn, loading && { opacity: 0.7 }]} onPress={handleSave} disabled={loading}>
+          <Text style={styles.saveBtnText}>{loading ? 'Updating...' : 'Update Vehicle'}</Text>
         </TouchableOpacity>
       </View>
 
